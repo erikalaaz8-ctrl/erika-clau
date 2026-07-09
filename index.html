@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auditoría de Segregación — Plantabal</title>
+<style>
+/* ── Tokens ────────────────────────────────────────────────── */
+:root {
+  --bg:          #F2F8F4;
+  --surface:     #FFFFFF;
+  --surface-2:   #EAF3ED;
+  --primary:     #1A5C38;
+  --primary-mid: #2E7D52;
+  --primary-lt:  #4DB87A;
+  --text:        #162B1E;
+  --text-mid:    #3D5446;
+  --muted:       #6D8576;
+  --border:      #C8E0D0;
+  --shadow:      0 1px 4px rgba(26,92,56,0.08);
+
+  --c-conforme:  #15803D;
+  --c-nc:        #B91C1C;
+  --c-na:        #64748B;
+
+  --bin-negro:   #1C1C1C;
+  --bin-azul:    #1D4ED8;
+  --bin-verde:   #15803D;
+  --bin-gris:    #71717A;
+  --bin-rojo:    #B91C1C;
+
+  --nav-h: 64px;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:        #0D1F14;
+    --surface:   #142319;
+    --surface-2: #1B2F22;
+    --primary:   #3DBD72;
+    --primary-mid:#2E9A5A;
+    --primary-lt: #4DD98A;
+    --text:      #E4F2EA;
+    --text-mid:  #A8C9B4;
+    --muted:     #6E9479;
+    --border:    #243D2C;
+    --shadow:    0 1px 6px rgba(0,0,0,0.35);
+    --c-conforme:#4ADE80;
+    --c-nc:      #F87171;
+    --c-na:      #94A3B8;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:        #0D1F14;
+  --surface:   #142319;
+  --surface-2: #1B2F22;
+  --primary:   #3DBD72;
+  --primary-mid:#2E9A5A;
+  --primary-lt: #4DD98A;
+  --text:      #E4F2EA;
+  --text-mid:  #A8C9B4;
+  --muted:     #6E9479;
+  --border:    #243D2C;
+  --shadow:    0 1px 6px rgba(0,0,0,0.35);
+  --c-conforme:#4ADE80;
+  --c-nc:      #F87171;
+  --c-na:      #94A3B8;
+}
+:root[data-theme="light"] {
+  --bg:          #F2F8F4;
+  --surface:     #FFFFFF;
+  --surface-2:   #EAF3ED;
+  --primary:     #1A5C38;
+  --primary-mid: #2E7D52;
+  --primary-lt:  #4DB87A;
+  --text:        #162B1E;
+  --text-mid:    #3D5446;
+  --muted:       #6D8576;
+  --border:      #C8E0D0;
+  --shadow:      0 1px 4px rgba(26,92,56,0.08);
+  --c-conforme:  #15803D;
+  --c-nc:        #B91C1C;
+  --c-na:        #64748B;
+}
+
+/* ── Reset ─────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  padding-bottom: var(--nav-h);
+  line-height: 1.5;
+}
+button { cursor: pointer; border: none; background: none; font: inherit; color: inherit; }
+input, select, textarea { font: inherit; color: inherit; }
+img { max-width: 100%; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* ── Layout ─────────────────────────────────────────────────── */
+.app-header {
+  position: sticky; top: 0; z-index: 40;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 16px;
+  height: 56px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.app-header .brand {
+  display: flex; align-items: center; gap: 10px;
+}
+.app-header .logo-mark {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+}
+.app-header h1 {
+  font-size: 0.9rem; font-weight: 700;
+  letter-spacing: -0.01em; color: var(--text);
+}
+.app-header .sub {
+  font-size: 0.68rem; color: var(--muted); font-weight: 400;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+.theme-btn {
+  width: 36px; height: 36px; border-radius: 50%;
+  background: var(--surface-2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; transition: background 0.15s;
+}
+.theme-btn:hover { background: var(--border); }
+
+.page { display: none; padding: 16px; max-width: 680px; margin: 0 auto; }
+.page.active { display: block; }
+
+/* ── Bottom Nav ─────────────────────────────────────────────── */
+.bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+  height: var(--nav-h);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex;
+}
+.nav-tab {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 3px;
+  font-size: 0.62rem; font-weight: 600; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--muted);
+  transition: color 0.15s;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+.nav-tab .icon { font-size: 20px; line-height: 1; }
+.nav-tab.active { color: var(--primary); }
+
+/* ── Cards ──────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.card + .card { margin-top: 12px; }
+.card-title {
+  font-size: 0.72rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin-bottom: 12px;
+}
+
+/* ── Form elements ──────────────────────────────────────────── */
+.field { margin-bottom: 14px; }
+.field label {
+  display: block; font-size: 0.78rem; font-weight: 600;
+  color: var(--text-mid); margin-bottom: 5px;
+  letter-spacing: 0.01em;
+}
+.field select, .field input[type="text"], .field input[type="date"], .field input[type="week"] {
+  width: 100%; padding: 10px 12px;
+  background: var(--bg); border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm); font-size: 0.9rem;
+  outline: none; transition: border-color 0.15s;
+  color: var(--text);
+  -webkit-appearance: none; appearance: none;
+}
+.field select:focus, .field input:focus { border-color: var(--primary-mid); }
+
+/* ── Week badge ─────────────────────────────────────────────── */
+.week-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--primary); color: #fff;
+  border-radius: 20px; padding: 4px 12px;
+  font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em;
+}
+
+/* ── Progress strip ─────────────────────────────────────────── */
+.progress-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.progress-bar-wrap {
+  height: 8px; background: var(--surface-2);
+  border-radius: 99px; overflow: hidden;
+}
+.progress-bar-fill {
+  height: 100%; background: var(--primary-lt);
+  border-radius: 99px; transition: width 0.4s ease;
+}
+.progress-label {
+  font-size: 0.72rem; color: var(--muted); font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Area grid (home) ───────────────────────────────────────── */
+.area-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  margin-top: 12px;
+}
+.area-chip {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface); border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm); padding: 10px 12px;
+  font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  position: relative;
+}
+.area-chip:hover { border-color: var(--primary-mid); background: var(--surface-2); }
+.area-chip.done { border-color: var(--c-conforme); }
+.area-chip.done::after {
+  content: '✓'; position: absolute; right: 8px; top: 50%;
+  transform: translateY(-50%);
+  color: var(--c-conforme); font-weight: 800; font-size: 0.9rem;
+}
+.area-chip .score-mini {
+  font-size: 0.68rem; color: var(--muted); font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Checklist ──────────────────────────────────────────────── */
+.checklist-item {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  transition: border-color 0.15s;
+}
+.checklist-item.answered { border-color: var(--primary-lt); }
+.item-header {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 10px;
+}
+.bin-dot {
+  width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0;
+}
+.item-label {
+  font-size: 0.85rem; font-weight: 600; line-height: 1.3;
+  flex: 1;
+}
+.radio-group {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+}
+.radio-opt {
+  position: relative;
+}
+.radio-opt input[type="radio"] {
+  position: absolute; opacity: 0; width: 0; height: 0;
+}
+.radio-opt label {
+  display: flex; align-items: center; justify-content: center;
+  padding: 7px 4px;
+  border-radius: 6px; border: 1.5px solid var(--border);
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  cursor: pointer; transition: all 0.12s;
+  text-align: center; line-height: 1.2;
+  color: var(--muted); background: var(--bg);
+}
+.radio-opt input:checked + label.conforme { background: #DCFCE7; border-color: #16A34A; color: #15803D; }
+.radio-opt input:checked + label.nc       { background: #FEE2E2; border-color: #DC2626; color: #B91C1C; }
+.radio-opt input:checked + label.na       { background: var(--surface-2); border-color: var(--muted); color: var(--muted); }
+:root[data-theme="dark"] .radio-opt input:checked + label.conforme { background: #14532D; border-color: #4ADE80; color: #4ADE80; }
+:root[data-theme="dark"] .radio-opt input:checked + label.nc       { background: #450A0A; border-color: #F87171; color: #F87171; }
+
+/* ── Score circle ───────────────────────────────────────────── */
+.score-circle-wrap { display: flex; justify-content: center; margin: 16px 0 8px; }
+.score-circle {
+  position: relative; width: 110px; height: 110px;
+}
+.score-circle svg { width: 110px; height: 110px; transform: rotate(-90deg); }
+.score-circle .track { fill: none; stroke: var(--border); stroke-width: 10; }
+.score-circle .fill  { fill: none; stroke-width: 10; stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s ease; }
+.score-center {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  text-align: center;
+}
+.score-pct {
+  font-size: 1.6rem; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.score-lbl { font-size: 0.62rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* ── Btn ────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 20px; border-radius: var(--radius-sm);
+  font-size: 0.88rem; font-weight: 700; letter-spacing: 0.01em;
+  transition: opacity 0.15s, background 0.15s;
+}
+.btn:active { opacity: 0.8; }
+.btn-primary { background: var(--primary); color: #fff; width: 100%; }
+.btn-outline {
+  border: 1.5px solid var(--border); color: var(--text-mid);
+  background: var(--surface);
+}
+.btn-sm { padding: 8px 14px; font-size: 0.8rem; }
+.btn-danger { background: #B91C1C; color: #fff; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ── Indicadores ────────────────────────────────────────────── */
+.ind-filter-row {
+  display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;
+  align-items: center;
+}
+.ind-filter-row select {
+  padding: 8px 12px; border-radius: 20px;
+  border: 1.5px solid var(--border); background: var(--surface);
+  font-size: 0.8rem; font-weight: 600; color: var(--text);
+  outline: none;
+}
+.ind-filter-row select:focus { border-color: var(--primary-mid); }
+
+.stat-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.stat-tile {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 12px 10px; text-align: center;
+}
+.stat-tile .val {
+  font-size: 1.4rem; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--primary);
+}
+.stat-tile .key { font-size: 0.65rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; margin-top: 3px; }
+
+/* ── Bar chart ──────────────────────────────────────────────── */
+.bar-chart { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: flex; align-items: center; gap: 8px; }
+.bar-name { font-size: 0.72rem; font-weight: 600; color: var(--text-mid); min-width: 120px; max-width: 140px; line-height: 1.2; }
+.bar-track { flex: 1; height: 22px; background: var(--surface-2); border-radius: 4px; overflow: hidden; position: relative; }
+.bar-fill {
+  height: 100%; border-radius: 4px;
+  display: flex; align-items: center; padding-left: 8px;
+  font-size: 0.7rem; font-weight: 700; color: #fff;
+  transition: width 0.5s ease;
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.bar-pct { font-size: 0.72rem; font-weight: 700; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ── Historial ──────────────────────────────────────────────── */
+.audit-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+}
+.audit-row .area-name { font-size: 0.85rem; font-weight: 700; flex: 1; }
+.audit-row .meta { font-size: 0.7rem; color: var(--muted); }
+.audit-row .score-badge {
+  padding: 4px 10px; border-radius: 20px;
+  font-size: 0.75rem; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.score-hi { background: #DCFCE7; color: #15803D; }
+.score-md { background: #FEF9C3; color: #854D0E; }
+.score-lo { background: #FEE2E2; color: #B91C1C; }
+:root[data-theme="dark"] .score-hi { background: #14532D; color: #4ADE80; }
+:root[data-theme="dark"] .score-md { background: #422006; color: #FCD34D; }
+:root[data-theme="dark"] .score-lo { background: #450A0A; color: #F87171; }
+
+.audit-row .del-btn {
+  color: var(--muted); font-size: 16px; padding: 4px;
+  border-radius: 4px; transition: color 0.12s;
+}
+.audit-row .del-btn:hover { color: var(--c-nc); }
+
+/* ── Bin legend ─────────────────────────────────────────────── */
+.bin-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.bin-tag {
+  display: flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 20px;
+  font-size: 0.72rem; font-weight: 700;
+  border: 1.5px solid; color: #fff;
+}
+
+/* ── Misc ───────────────────────────────────────────────────── */
+.section-title {
+  font-size: 1rem; font-weight: 800; letter-spacing: -0.01em;
+  color: var(--text); margin-bottom: 4px;
+}
+.section-sub { font-size: 0.8rem; color: var(--muted); margin-bottom: 16px; }
+.divider { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+.empty-state {
+  text-align: center; padding: 40px 20px; color: var(--muted);
+}
+.empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+.empty-state p { font-size: 0.85rem; }
+.toast {
+  position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+  background: var(--text); color: var(--bg);
+  padding: 10px 20px; border-radius: 20px;
+  font-size: 0.82rem; font-weight: 600;
+  z-index: 100; opacity: 0; pointer-events: none;
+  transition: opacity 0.2s;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; }
+.back-btn {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 0.82rem; font-weight: 600; color: var(--primary);
+  margin-bottom: 16px; padding: 4px 0;
+}
+.back-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.step-header {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+}
+.step-area-name {
+  font-size: 1.1rem; font-weight: 800; flex: 1;
+}
+.tip {
+  background: var(--surface-2); border-left: 3px solid var(--primary-lt);
+  border-radius: 0 6px 6px 0; padding: 8px 12px;
+  font-size: 0.78rem; color: var(--text-mid); margin-bottom: 14px;
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────── -->
+<header class="app-header">
+  <div class="brand">
+    <div class="logo-mark">♻️</div>
+    <div>
+      <div style="font-size:0.9rem;font-weight:700;line-height:1.1">Segregación</div>
+      <div style="font-size:0.63rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em">Auditoría Plantabal</div>
+    </div>
+  </div>
+  <button class="theme-btn" id="themeBtn" aria-label="Cambiar tema">🌙</button>
+</header>
+
+<!-- ── Pages ───────────────────────────────────────────────── -->
+
+<!-- HOME / REGISTRO -->
+<div class="page active" id="page-registro">
+  <div id="home-view">
+    <!-- Week strip -->
+    <div class="card" style="margin-bottom:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <div>
+          <div class="section-title">Semana en curso</div>
+          <div style="font-size:0.78rem;color:var(--muted)" id="week-range-label"></div>
+        </div>
+        <div class="week-badge" id="week-badge-label"></div>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label>Cambiar semana</label>
+        <input type="week" id="weekPicker">
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="card" style="margin-bottom:12px">
+      <div class="progress-header">
+        <div class="card-title" style="margin-bottom:0">Áreas auditadas</div>
+        <div class="progress-label"><span id="done-count">0</span> / <span id="total-count">22</span></div>
+      </div>
+      <div class="progress-bar-wrap" style="margin-top:8px">
+        <div class="progress-bar-fill" id="progress-fill" style="width:0%"></div>
+      </div>
+      <div class="bin-legend" style="margin-top:12px">
+        <span class="bin-tag" style="background:var(--bin-negro);border-color:#333">⬛ Común</span>
+        <span class="bin-tag" style="background:var(--bin-azul);border-color:#1D4ED8">🔵 Plástico</span>
+        <span class="bin-tag" style="background:var(--bin-verde);border-color:#15803D">🟢 Orgánico</span>
+        <span class="bin-tag" style="background:var(--bin-gris);border-color:#71717A">⬜ Cartón</span>
+        <span class="bin-tag" style="background:var(--bin-rojo);border-color:#B91C1C">🔴 Peligroso</span>
+      </div>
+    </div>
+
+    <!-- Inspector -->
+    <div class="card" style="margin-bottom:12px">
+      <div class="field" style="margin-bottom:0">
+        <label>Inspector</label>
+        <input type="text" id="inspectorInput" placeholder="Nombre del inspector" value="Debbie Vera">
+      </div>
+    </div>
+
+    <!-- Area chips -->
+    <div class="card">
+      <div class="card-title">Selecciona un área para auditar</div>
+      <div class="area-grid" id="areaGrid"></div>
+    </div>
+  </div>
+
+  <!-- CHECKLIST VIEW (hidden initially) -->
+  <div id="checklist-view" style="display:none">
+    <button class="back-btn" id="backBtn">
+      <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+      Volver a áreas
+    </button>
+
+    <div class="step-header">
+      <div>
+        <div style="font-size:0.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:2px">Área</div>
+        <div class="step-area-name" id="cl-area-name"></div>
+      </div>
+      <div class="score-circle-wrap" style="margin:0">
+        <div class="score-circle" style="width:60px;height:60px">
+          <svg viewBox="0 0 110 110" style="width:60px;height:60px">
+            <circle class="track" cx="55" cy="55" r="48"/>
+            <circle class="fill" id="mini-circle" cx="55" cy="55" r="48"
+              stroke="#4DB87A"
+              stroke-dasharray="301.6"
+              stroke-dashoffset="301.6"/>
+          </svg>
+          <div class="score-center">
+            <div style="font-size:0.85rem;font-weight:800;font-variant-numeric:tabular-nums" id="mini-pct">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tip">Marca <strong>No Aplica</strong> si el área no cuenta con ese tipo de cubeto.</div>
+
+    <div id="checklist-items"></div>
+
+    <div style="margin-top:16px">
+      <div class="field">
+        <label>Observaciones (opcional)</label>
+        <textarea id="obs-field" rows="3"
+          style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);resize:vertical;color:var(--text)"
+          placeholder="Anotaciones adicionales..."></textarea>
+      </div>
+      <button class="btn btn-primary" id="saveAuditBtn">Guardar auditoría</button>
+    </div>
+  </div>
+</div>
+
+<!-- INDICADORES -->
+<div class="page" id="page-indicadores">
+  <div class="section-title" style="margin-bottom:4px">Indicadores</div>
+  <div class="section-sub">Resultados por área y semana</div>
+
+  <div class="ind-filter-row">
+    <select id="ind-week-filter">
+      <option value="">Todas las semanas</option>
+    </select>
+    <select id="ind-area-filter">
+      <option value="">Todas las áreas</option>
+    </select>
+  </div>
+
+  <!-- Summary tiles -->
+  <div class="stat-row" id="stat-tiles">
+    <div class="stat-tile"><div class="val" id="st-general">—</div><div class="key">General</div></div>
+    <div class="stat-tile"><div class="val" id="st-areas">—</div><div class="key">Áreas</div></div>
+    <div class="stat-tile"><div class="val" id="st-audits">—</div><div class="key">Auditorías</div></div>
+  </div>
+
+  <!-- Bar chart por área -->
+  <div class="card" style="margin-bottom:12px">
+    <div class="card-title">Puntaje por área</div>
+    <div class="bar-chart" id="bar-chart-areas"></div>
+    <div class="empty-state" id="no-data-msg" style="display:none;padding:20px 0">
+      <div class="icon">📊</div>
+      <p>No hay datos para mostrar.<br>Realiza tu primera auditoría.</p>
+    </div>
+  </div>
+
+  <!-- Item breakdown -->
+  <div class="card">
+    <div class="card-title">Cumplimiento por criterio</div>
+    <div class="bar-chart" id="bar-chart-items"></div>
+    <div class="empty-state" id="no-data-items" style="display:none;padding:20px 0">
+      <div class="icon">📋</div><p>Sin datos.</p>
+    </div>
+  </div>
+</div>
+
+<!-- HISTORIAL / EXPORTAR -->
+<div class="page" id="page-historial">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+    <div class="section-title">Historial</div>
+    <button class="btn btn-outline btn-sm" id="exportBtn">⬇ Excel</button>
+  </div>
+  <div class="section-sub">Registro de todas las auditorías</div>
+
+  <div class="ind-filter-row" style="margin-bottom:12px">
+    <select id="hist-week-filter"><option value="">Todas las semanas</option></select>
+    <select id="hist-area-filter"><option value="">Todas las áreas</option></select>
+  </div>
+
+  <div id="historial-list"></div>
+</div>
+
+<!-- Bottom Nav -->
+<nav class="bottom-nav">
+  <button class="nav-tab active" data-page="page-registro" onclick="switchPage('page-registro',this)">
+    <span class="icon">📋</span>Registro
+  </button>
+  <button class="nav-tab" data-page="page-indicadores" onclick="switchPage('page-indicadores',this)">
+    <span class="icon">📊</span>Indicadores
+  </button>
+  <button class="nav-tab" data-page="page-historial" onclick="switchPage('page-historial',this)">
+    <span class="icon">🗂</span>Historial
+  </button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Data ────────────────────────────────────────────────────
+const AREAS = [
+  'MTTO OFICINAS','OFICINA IT','OFICINA PRODUCCIÓN','OPERACIONES',
+  'CALIDAD','TOLA','CK-EMBARQUE','BODEGA','COMPRAS','CALDERO',
+  'OFICINA MADERA VERDE','OFICINA DE SECADO','ADM','DISPENSARIO',
+  'PROYECTOS','SILVICULTURA','PGS','LABORATORIO','CERTIFICACIONES',
+  'CABAÑAS','GENÉTICA','VIVERO'
+];
+
+const ITEMS = [
+  { id:'negro',     label:'Desechos comunes clasificados correctamente',          color:'#1C1C1C', bg:'#1C1C1C' },
+  { id:'azul',      label:'Plásticos reciclables clasificados correctamente',     color:'#1D4ED8', bg:'#1D4ED8' },
+  { id:'verde',     label:'Residuos orgánicos clasificados correctamente',        color:'#15803D', bg:'#15803D' },
+  { id:'gris',      label:'Cartón / papel clasificado correctamente',             color:'#71717A', bg:'#71717A' },
+  { id:'rojo',      label:'Residuos peligrosos clasificados correctamente',       color:'#B91C1C', bg:'#B91C1C' },
+  { id:'etiquetas', label:'Recipientes correctamente etiquetados',                color:null,      bg:null },
+  { id:'volumen',   label:'Recipientes con volumen adecuado',                    color:null,      bg:null },
+];
+
+const ITEM_LABELS_SHORT = {
+  negro:'Común (⬛)', azul:'Plástico (🔵)', verde:'Orgánico (🟢)',
+  gris:'Cartón (⬜)', rojo:'Peligroso (🔴)', etiquetas:'Etiquetado', volumen:'Volumen'
+};
+
+// ── Storage ─────────────────────────────────────────────────
+function loadAudits() {
+  try { return JSON.parse(localStorage.getItem('pb_audits') || '[]'); } catch { return []; }
+}
+function saveAudits(data) {
+  localStorage.setItem('pb_audits', JSON.stringify(data));
+}
+
+// ── Week utils ───────────────────────────────────────────────
+function getISOWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2,'0')}`;
+}
+function weekLabel(w) {
+  if (!w) return '';
+  const [yr, wk] = w.split('-W');
+  const jan4 = new Date(Date.UTC(+yr, 0, 4));
+  const start = new Date(jan4);
+  start.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() || 7) - 1) + (+wk - 1) * 7);
+  const end = new Date(start); end.setUTCDate(start.getUTCDate() + 6);
+  const fmt = d => d.toLocaleDateString('es', {day:'numeric',month:'short'});
+  return `${fmt(start)} – ${fmt(end)}`;
+}
+function parseWeekNum(w) { return w ? w.split('-W')[1] : ''; }
+
+// ── Theme ────────────────────────────────────────────────────
+let theme = localStorage.getItem('pb_theme') || 'light';
+document.documentElement.setAttribute('data-theme', theme);
+document.getElementById('themeBtn').textContent = theme === 'dark' ? '☀️' : '🌙';
+document.getElementById('themeBtn').addEventListener('click', () => {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('themeBtn').textContent = theme === 'dark' ? '☀️' : '🌙';
+  localStorage.setItem('pb_theme', theme);
+});
+
+// ── Page routing ─────────────────────────────────────────────
+function switchPage(id, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  if (id === 'page-indicadores') renderIndicadores();
+  if (id === 'page-historial') renderHistorial();
+}
+
+// ── Toast ────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── Score util ───────────────────────────────────────────────
+function calcScore(responses) {
+  let ok = 0, total = 0;
+  ITEMS.forEach(item => {
+    const v = responses[item.id];
+    if (!v || v === 'na') return;
+    total++;
+    if (v === 'si') ok++;
+  });
+  if (total === 0) return null;
+  return Math.round((ok / total) * 100);
+}
+
+function scoreColor(pct) {
+  if (pct === null) return 'var(--muted)';
+  if (pct >= 80) return '#15803D';
+  if (pct >= 60) return '#B45309';
+  return '#B91C1C';
+}
+function scoreBadgeClass(pct) {
+  if (pct >= 80) return 'score-hi';
+  if (pct >= 60) return 'score-md';
+  return 'score-lo';
+}
+
+// ── Week picker ──────────────────────────────────────────────
+const weekPicker = document.getElementById('weekPicker');
+let currentWeek = getISOWeek(new Date());
+weekPicker.value = currentWeek;
+updateWeekDisplay(currentWeek);
+
+weekPicker.addEventListener('change', () => {
+  currentWeek = weekPicker.value;
+  updateWeekDisplay(currentWeek);
+  renderAreaGrid();
+});
+
+function updateWeekDisplay(w) {
+  document.getElementById('week-badge-label').textContent = 'Sem. ' + parseWeekNum(w);
+  document.getElementById('week-range-label').textContent = weekLabel(w);
+}
+
+// ── Area grid ─────────────────────────────────────────────────
+function renderAreaGrid() {
+  const audits = loadAudits();
+  const grid = document.getElementById('areaGrid');
+  grid.innerHTML = '';
+  let done = 0;
+  AREAS.forEach(area => {
+    const audit = audits.find(a => a.area === area && a.week === currentWeek);
+    const pct = audit ? calcScore(audit.responses) : null;
+    if (audit) done++;
+    const chip = document.createElement('button');
+    chip.className = 'area-chip' + (audit ? ' done' : '');
+    chip.innerHTML = `<span style="flex:1;text-align:left;line-height:1.2;font-size:0.78rem">${area}</span>
+      ${pct !== null ? `<span class="score-mini" style="color:${scoreColor(pct)};font-weight:700">${pct}%</span>` : ''}`;
+    chip.addEventListener('click', () => openChecklist(area));
+    grid.appendChild(chip);
+  });
+  document.getElementById('done-count').textContent = done;
+  document.getElementById('total-count').textContent = AREAS.length;
+  const pct = AREAS.length ? (done / AREAS.length * 100) : 0;
+  document.getElementById('progress-fill').style.width = pct + '%';
+}
+renderAreaGrid();
+
+// ── Checklist ─────────────────────────────────────────────────
+let activeArea = null;
+let responses = {};
+
+function openChecklist(area) {
+  activeArea = area;
+  const audits = loadAudits();
+  const existing = audits.find(a => a.area === area && a.week === currentWeek);
+  responses = existing ? { ...existing.responses } : {};
+
+  document.getElementById('cl-area-name').textContent = area;
+  document.getElementById('obs-field').value = existing ? (existing.obs || '') : '';
+  document.getElementById('home-view').style.display = 'none';
+  document.getElementById('checklist-view').style.display = 'block';
+  renderChecklist();
+  updateMiniScore();
+}
+
+function renderChecklist() {
+  const container = document.getElementById('checklist-items');
+  container.innerHTML = '';
+  ITEMS.forEach(item => {
+    const val = responses[item.id] || '';
+    const div = document.createElement('div');
+    div.className = 'checklist-item' + (val ? ' answered' : '');
+    div.id = 'ci-' + item.id;
+    div.innerHTML = `
+      <div class="item-header">
+        ${item.color ? `<div class="bin-dot" style="background:${item.color}"></div>` : '<div style="width:14px;height:14px;flex-shrink:0;font-size:12px">🏷️</div>'}
+        <div class="item-label">${item.label}</div>
+      </div>
+      <div class="radio-group">
+        <div class="radio-opt">
+          <input type="radio" name="r_${item.id}" id="r_${item.id}_si" value="si" ${val==='si'?'checked':''}>
+          <label for="r_${item.id}_si" class="conforme">✓ Conforme</label>
+        </div>
+        <div class="radio-opt">
+          <input type="radio" name="r_${item.id}" id="r_${item.id}_no" value="no" ${val==='no'?'checked':''}>
+          <label for="r_${item.id}_no" class="nc">✗ No conf.</label>
+        </div>
+        <div class="radio-opt">
+          <input type="radio" name="r_${item.id}" id="r_${item.id}_na" value="na" ${val==='na'?'checked':''}>
+          <label for="r_${item.id}_na" class="na">— N/A</label>
+        </div>
+      </div>`;
+    container.appendChild(div);
+
+    div.querySelectorAll('input[type=radio]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        responses[item.id] = radio.value;
+        const ci = document.getElementById('ci-' + item.id);
+        ci.classList.toggle('answered', true);
+        updateMiniScore();
+      });
+    });
+  });
+}
+
+function updateMiniScore() {
+  const pct = calcScore(responses);
+  const r = 48; const circ = 2 * Math.PI * r;
+  const circle = document.getElementById('mini-circle');
+  const label = document.getElementById('mini-pct');
+  if (pct === null) {
+    circle.style.strokeDashoffset = circ;
+    label.textContent = '—';
+    circle.style.stroke = '#9CA3AF';
+  } else {
+    circle.style.strokeDashoffset = circ - (pct / 100) * circ;
+    circle.style.stroke = scoreColor(pct);
+    label.textContent = pct + '%';
+    label.style.color = scoreColor(pct);
+  }
+}
+
+document.getElementById('backBtn').addEventListener('click', () => {
+  document.getElementById('home-view').style.display = 'block';
+  document.getElementById('checklist-view').style.display = 'none';
+  renderAreaGrid();
+});
+
+document.getElementById('saveAuditBtn').addEventListener('click', () => {
+  const answeredCount = ITEMS.filter(i => responses[i.id]).length;
+  if (answeredCount < ITEMS.length) {
+    const missing = ITEMS.filter(i => !responses[i.id]).map(i => i.label.split(' ')[0]).join(', ');
+    if (!confirm(`Hay ${ITEMS.length - answeredCount} ítems sin responder. ¿Guardar de todos modos?`)) return;
+  }
+  const audits = loadAudits();
+  const idx = audits.findIndex(a => a.area === activeArea && a.week === currentWeek);
+  const entry = {
+    id: Date.now(),
+    week: currentWeek,
+    area: activeArea,
+    inspector: document.getElementById('inspectorInput').value || 'Sin nombre',
+    date: new Date().toISOString(),
+    responses: { ...responses },
+    obs: document.getElementById('obs-field').value,
+    score: calcScore(responses),
+  };
+  if (idx >= 0) audits[idx] = entry;
+  else audits.push(entry);
+  saveAudits(audits);
+  showToast('✓ Auditoría guardada');
+  document.getElementById('home-view').style.display = 'block';
+  document.getElementById('checklist-view').style.display = 'none';
+  renderAreaGrid();
+});
+
+// ── Indicadores ───────────────────────────────────────────────
+function getWeeks(audits) {
+  return [...new Set(audits.map(a => a.week))].sort().reverse();
+}
+
+function populateWeekFilters(audits) {
+  const weeks = getWeeks(audits);
+  ['ind-week-filter','hist-week-filter'].forEach(id => {
+    const sel = document.getElementById(id);
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Todas las semanas</option>';
+    weeks.forEach(w => {
+      const opt = document.createElement('option');
+      opt.value = w; opt.textContent = `Sem. ${parseWeekNum(w)} — ${weekLabel(w)}`;
+      if (w === cur) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+  ['ind-area-filter','hist-area-filter'].forEach(id => {
+    const sel = document.getElementById(id);
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Todas las áreas</option>';
+    AREAS.forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a; opt.textContent = a;
+      if (a === cur) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function renderIndicadores() {
+  const allAudits = loadAudits();
+  populateWeekFilters(allAudits);
+
+  const weekF = document.getElementById('ind-week-filter').value;
+  const areaF = document.getElementById('ind-area-filter').value;
+  let audits = allAudits;
+  if (weekF) audits = audits.filter(a => a.week === weekF);
+  if (areaF) audits = audits.filter(a => a.area === areaF);
+
+  // Stat tiles
+  const scores = audits.map(a => a.score).filter(s => s !== null);
+  const general = scores.length ? Math.round(scores.reduce((s,v) => s+v, 0) / scores.length) : null;
+  const uniqueAreas = [...new Set(audits.map(a => a.area))].length;
+
+  document.getElementById('st-general').textContent = general !== null ? general + '%' : '—';
+  document.getElementById('st-general').style.color = general !== null ? scoreColor(general) : 'var(--muted)';
+  document.getElementById('st-areas').textContent = uniqueAreas || '—';
+  document.getElementById('st-audits').textContent = audits.length || '—';
+
+  // Bar chart — áreas
+  const areaChart = document.getElementById('bar-chart-areas');
+  const noDataMsg = document.getElementById('no-data-msg');
+  areaChart.innerHTML = '';
+
+  const areaScores = {};
+  AREAS.forEach(a => {
+    const rel = audits.filter(x => x.area === a);
+    if (rel.length === 0) return;
+    const sc = rel.map(x => x.score).filter(s => s !== null);
+    if (sc.length) areaScores[a] = Math.round(sc.reduce((s,v)=>s+v,0)/sc.length);
+  });
+
+  const sortedAreas = Object.entries(areaScores).sort((a,b) => b[1]-a[1]);
+  if (sortedAreas.length === 0) {
+    noDataMsg.style.display = 'block';
+  } else {
+    noDataMsg.style.display = 'none';
+    sortedAreas.forEach(([name, pct]) => {
+      const row = document.createElement('div');
+      row.className = 'bar-row';
+      const color = scoreColor(pct);
+      row.innerHTML = `
+        <div class="bar-name">${name}</div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%;background:${color}">${pct >= 20 ? pct+'%' : ''}</div>
+        </div>
+        <div class="bar-pct" style="color:${color}">${pct}%</div>`;
+      areaChart.appendChild(row);
+    });
+  }
+
+  // Bar chart — items
+  const itemChart = document.getElementById('bar-chart-items');
+  const noDataItems = document.getElementById('no-data-items');
+  itemChart.innerHTML = '';
+
+  if (audits.length === 0) {
+    noDataItems.style.display = 'block';
+  } else {
+    noDataItems.style.display = 'none';
+    ITEMS.forEach(item => {
+      let ok = 0, total = 0;
+      audits.forEach(a => {
+        const v = a.responses[item.id];
+        if (!v || v === 'na') return;
+        total++;
+        if (v === 'si') ok++;
+      });
+      if (total === 0) return;
+      const pct = Math.round((ok/total)*100);
+      const color = item.color || 'var(--primary)';
+      const row = document.createElement('div');
+      row.className = 'bar-row';
+      row.innerHTML = `
+        <div class="bar-name">${ITEM_LABELS_SHORT[item.id]}</div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%;background:${color}">${pct >= 20 ? pct+'%' : ''}</div>
+        </div>
+        <div class="bar-pct" style="color:${scoreColor(pct)}">${pct}%</div>`;
+      itemChart.appendChild(row);
+    });
+  }
+}
+
+document.getElementById('ind-week-filter').addEventListener('change', renderIndicadores);
+document.getElementById('ind-area-filter').addEventListener('change', renderIndicadores);
+
+// ── Historial ─────────────────────────────────────────────────
+function renderHistorial() {
+  const allAudits = loadAudits();
+  populateWeekFilters(allAudits);
+
+  const weekF = document.getElementById('hist-week-filter').value;
+  const areaF = document.getElementById('hist-area-filter').value;
+  let audits = allAudits.slice().sort((a,b) => b.id - a.id);
+  if (weekF) audits = audits.filter(a => a.week === weekF);
+  if (areaF) audits = audits.filter(a => a.area === areaF);
+
+  const list = document.getElementById('historial-list');
+  list.innerHTML = '';
+
+  if (audits.length === 0) {
+    list.innerHTML = `<div class="empty-state"><div class="icon">🗂</div><p>No hay auditorías registradas.</p></div>`;
+    return;
+  }
+
+  audits.forEach(audit => {
+    const pct = audit.score;
+    const d = new Date(audit.date);
+    const dateStr = d.toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'});
+    const row = document.createElement('div');
+    row.className = 'audit-row';
+    row.innerHTML = `
+      <div style="flex:1">
+        <div class="area-name">${audit.area}</div>
+        <div class="meta">Sem. ${parseWeekNum(audit.week)} · ${dateStr} · ${audit.inspector}</div>
+        ${audit.obs ? `<div class="meta" style="margin-top:2px;color:var(--text-mid);font-style:italic">"${audit.obs.slice(0,60)}${audit.obs.length>60?'…':''}"</div>` : ''}
+      </div>
+      <div class="score-badge ${pct !== null ? scoreBadgeClass(pct) : ''}">${pct !== null ? pct+'%' : '—'}</div>
+      <button class="del-btn" data-id="${audit.id}" aria-label="Eliminar">✕</button>`;
+    list.appendChild(row);
+  });
+
+  list.querySelectorAll('.del-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!confirm('¿Eliminar esta auditoría?')) return;
+      const id = +btn.dataset.id;
+      saveAudits(loadAudits().filter(a => a.id !== id));
+      renderHistorial();
+      showToast('Auditoría eliminada');
+    });
+  });
+}
+
+document.getElementById('hist-week-filter').addEventListener('change', renderHistorial);
+document.getElementById('hist-area-filter').addEventListener('change', renderHistorial);
+
+// ── Export Excel (CSV) ────────────────────────────────────────
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const audits = loadAudits();
+  if (audits.length === 0) { showToast('No hay datos para exportar'); return; }
+
+  const valLabel = v => ({ si:'Conforme', no:'No Conforme', na:'No Aplica', '':'Sin respuesta' }[v] || '');
+
+  const headers = [
+    'Semana','Rango Semana','Fecha','Hora','Inspector','Área',
+    ...ITEMS.map(i => i.label),
+    'Puntaje (%)','Observaciones'
+  ];
+
+  const rows = audits.slice().sort((a,b) => {
+    if (a.week !== b.week) return a.week.localeCompare(b.week);
+    return a.area.localeCompare(b.area);
+  }).map(a => {
+    const d = new Date(a.date);
+    return [
+      `Sem. ${parseWeekNum(a.week)}`,
+      weekLabel(a.week),
+      d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}),
+      d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}),
+      a.inspector,
+      a.area,
+      ...ITEMS.map(i => valLabel(a.responses[i.id] || '')),
+      a.score !== null ? a.score + '%' : '—',
+      a.obs || ''
+    ];
+  });
+
+  // Resumen general por semana al final
+  const weeks = [...new Set(audits.map(a => a.week))].sort();
+  const summaryRows = [];
+  summaryRows.push([]);
+  summaryRows.push(['RESUMEN GENERAL POR SEMANA']);
+  summaryRows.push(['Semana','Rango','Áreas auditadas','Promedio General (%)']);
+  weeks.forEach(w => {
+    const wa = audits.filter(a => a.week === w);
+    const scores = wa.map(a => a.score).filter(s => s !== null);
+    const avg = scores.length ? Math.round(scores.reduce((s,v)=>s+v,0)/scores.length) : '—';
+    summaryRows.push([`Sem. ${parseWeekNum(w)}`, weekLabel(w), wa.length, avg !== '—' ? avg+'%' : '—']);
+  });
+
+  const escape = v => `"${String(v).replace(/"/g,'""')}"`;
+  const csv = [
+    headers.map(escape).join(','),
+    ...rows.map(r => r.map(escape).join(',')),
+    ...summaryRows.map(r => r.map(escape).join(','))
+  ].join('\r\n');
+
+  const BOM = '﻿';
+  const blob = new Blob([BOM + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const now = new Date();
+  a.download = `Auditoria_Segregacion_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('✓ Archivo descargado');
+});
+</script>
+</body>
+</html>
