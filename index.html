@@ -444,6 +444,22 @@ img{max-width:100%}
     <button class="btn btn-outline btn-sm" id="exportBtn">⬇ Excel</button>
   </div>
   <div class="section-sub">Registro de todas las auditorías</div>
+
+  <!-- Backup / Sync -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title" style="margin-bottom:8px">💾 Copia de seguridad</div>
+    <p style="font-size:.78rem;color:var(--muted);margin-bottom:12px;line-height:1.5">
+      Guarda tus datos en un archivo para abrirlos en otro dispositivo o navegador.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-outline btn-sm" id="backupBtn" style="flex:1">📤 Exportar datos</button>
+      <label class="btn btn-outline btn-sm" style="flex:1;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+        📥 Importar datos
+        <input type="file" id="restoreInput" accept=".json" style="display:none">
+      </label>
+    </div>
+    <div id="restore-status" style="margin-top:8px;font-size:.75rem;color:var(--primary);display:none;font-weight:600"></div>
+  </div>
   <div class="ind-filter-row" style="margin-bottom:12px">
     <select id="hist-week-filter"><option value="">Todas las semanas</option></select>
     <select id="hist-area-filter"><option value="">Todas las áreas</option></select>
@@ -1081,6 +1097,55 @@ function openReport(audit) {
   document.getElementById('reportModal').classList.add('open');
   document.getElementById('reportModal').scrollTop = 0;
 }
+
+// ── Backup / Restore ─────────────────────────────────────────
+document.getElementById('backupBtn').addEventListener('click', () => {
+  const audits = loadAudits();
+  if (!audits.length) { showToast('No hay datos para exportar'); return; }
+  const payload = { version: 1, exportedAt: new Date().toISOString(), audits };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const now = new Date();
+  a.download = `Segregacion_Datos_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast(`✓ ${audits.length} auditorías exportadas`);
+});
+
+document.getElementById('restoreInput').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data.audits || !Array.isArray(data.audits)) throw new Error('Formato inválido');
+      const existing = loadAudits();
+      const existingIds = new Set(existing.map(a => a.id));
+      // Merge: add records that don't exist yet (by id), keep existing ones
+      const incoming = data.audits.filter(a => !existingIds.has(a.id));
+      const merged = [...existing, ...incoming];
+      saveAudits(merged);
+      const status = document.getElementById('restore-status');
+      status.style.display = 'block';
+      if (incoming.length === 0) {
+        status.textContent = '✓ Datos ya estaban al día, nada nuevo que agregar.';
+      } else {
+        status.textContent = `✓ ${incoming.length} auditorías importadas (${existing.length} ya existían).`;
+      }
+      setTimeout(() => { status.style.display = 'none'; }, 4000);
+      renderHistorial();
+      renderAreaGrid();
+      showToast(`✓ Importación completada`);
+    } catch {
+      showToast('❌ Archivo inválido, verifica que sea el JSON correcto');
+    }
+    e.target.value = '';
+  };
+  reader.readAsText(file);
+});
 
 document.getElementById('closeReport').addEventListener('click', () => {
   document.getElementById('reportModal').classList.remove('open');
