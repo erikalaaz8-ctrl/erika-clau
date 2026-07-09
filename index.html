@@ -117,14 +117,19 @@ img{max-width:100%}
 
 /* ── Area grid ──────────────────────────────────────────────── */
 .area-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.area-chip{display:flex;align-items:center;gap:8px;background:var(--surface);
-  border:1.5px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;
+.area-chip{display:flex;align-items:center;gap:6px;background:var(--surface);
+  border:1.5px solid var(--border);border-radius:var(--radius-sm);padding:10px 10px 10px 12px;
   font-size:.8rem;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s;position:relative}
 .area-chip:hover{border-color:var(--primary-mid);background:var(--surface-2)}
 .area-chip.done{border-color:var(--c-conforme)}
-.area-chip.done::after{content:'✓';position:absolute;right:8px;top:50%;transform:translateY(-50%);
-  color:var(--c-conforme);font-weight:800;font-size:.9rem}
 .area-chip .score-mini{font-size:.68rem;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.area-chip .chip-del{flex-shrink:0;width:22px;height:22px;border-radius:50%;
+  background:#FEE2E2;color:#B91C1C;font-size:11px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;transition:opacity .15s;border:none;cursor:pointer;line-height:1}
+.area-chip:hover .chip-del{opacity:1}
+.area-chip.done .chip-del{opacity:.6}
+.area-chip.done .chip-del:hover{opacity:1}
 
 /* ── Checklist ──────────────────────────────────────────────── */
 .checklist-item{border:1.5px solid var(--border);border-radius:var(--radius-sm);
@@ -622,11 +627,41 @@ function renderAreaGrid() {
     const audit = audits.find(a => a.area === area && a.week === currentWeek);
     const pct = audit ? calcScore(audit.responses) : null;
     if (audit) done++;
-    const chip = document.createElement('button');
+
+    const chip = document.createElement('div');
     chip.className = 'area-chip' + (audit ? ' done' : '');
-    chip.innerHTML = `<span style="flex:1;text-align:left;line-height:1.2;font-size:.78rem">${area}</span>
-      ${pct !== null ? `<span class="score-mini" style="color:${scoreColor(pct)};font-weight:700">${pct}%</span>` : ''}`;
-    chip.addEventListener('click', () => openChecklist(area));
+
+    const nameBtn = document.createElement('button');
+    nameBtn.style.cssText = 'flex:1;text-align:left;line-height:1.2;font-size:.78rem;background:none;border:none;color:inherit;cursor:pointer;padding:0;font-weight:600';
+    nameBtn.textContent = area;
+    nameBtn.addEventListener('click', () => openChecklist(area));
+
+    chip.appendChild(nameBtn);
+
+    if (pct !== null) {
+      const scoreSpan = document.createElement('span');
+      scoreSpan.className = 'score-mini';
+      scoreSpan.style.color = scoreColor(pct);
+      scoreSpan.style.fontWeight = '700';
+      scoreSpan.textContent = pct + '%';
+      chip.appendChild(scoreSpan);
+    }
+
+    if (audit) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'chip-del';
+      delBtn.title = 'Eliminar registro de esta área';
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!confirm(`¿Eliminar la auditoría de "${area}" (Sem. ${parseWeekNum(currentWeek)})?`)) return;
+        saveAudits(loadAudits().filter(a => !(a.area === area && a.week === currentWeek)));
+        showToast(`Registro de ${area} eliminado`);
+        renderAreaGrid();
+      });
+      chip.appendChild(delBtn);
+    }
+
     grid.appendChild(chip);
   });
   document.getElementById('done-count').textContent = done;
@@ -1055,54 +1090,232 @@ document.getElementById('reportModal').addEventListener('click', e => {
     document.getElementById('reportModal').classList.remove('open');
 });
 
-// ── Export CSV ────────────────────────────────────────────────
+// ── Export Excel (SpreadsheetML) ──────────────────────────────
 document.getElementById('exportBtn').addEventListener('click', () => {
   const audits = loadAudits();
   if (!audits.length) { showToast('No hay datos para exportar'); return; }
+
   const valLabel = v => ({si:'Conforme',no:'No Conforme',na:'No Aplica','':'Sin respuesta'}[v||'']);
-  const headers = ['Semana','Rango Semana','Fecha','Hora','Inspector','Área',
-    ...ITEMS.map(i=>i.label),'Puntaje (%)','Evidencias fotográficas','Observaciones'];
-  const rows = audits.slice().sort((a,b) => {
-    if (a.week!==b.week) return a.week.localeCompare(b.week);
+
+  function xmlEsc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function cell(val, styleId, type='String') {
+    return `<Cell ss:StyleID="${styleId}"><Data ss:Type="${type}">${xmlEsc(val)}</Data></Cell>`;
+  }
+  function numCell(val, styleId) {
+    return `<Cell ss:StyleID="${styleId}"><Data ss:Type="Number">${val}</Data></Cell>`;
+  }
+  function emptyCell(styleId='s_def') { return `<Cell ss:StyleID="${styleId}"/>`; }
+
+  // ── Calcular datos para resumen ──
+  const allWeeks = [...new Set(audits.map(a=>a.week))].sort();
+  const latestWeek = allWeeks[allWeeks.length-1] || '';
+  const latestAudits = latestWeek ? audits.filter(a=>a.week===latestWeek) : [];
+  const latestScores = latestAudits.map(a=>a.score).filter(s=>s!==null);
+  const generalPct = latestScores.length ? Math.round(latestScores.reduce((s,v)=>s+v,0)/latestScores.length) : 0;
+  const allScores = audits.map(a=>a.score).filter(s=>s!==null);
+  const globalPct = allScores.length ? Math.round(allScores.reduce((s,v)=>s+v,0)/allScores.length) : 0;
+
+  // Per-area scores (all time)
+  const areaData = AREAS.map(area => {
+    const rel = audits.filter(a=>a.area===area);
+    if (!rel.length) return null;
+    const sc = rel.map(a=>a.score).filter(s=>s!==null);
+    const avg = sc.length ? Math.round(sc.reduce((s,v)=>s+v,0)/sc.length) : null;
+    const latest = latestAudits.find(a=>a.area===area);
+    return { area, avg, latestPct: latest ? latest.score : null, count: rel.length };
+  }).filter(Boolean);
+
+  // Per-item compliance
+  const itemData = ITEMS.map(item => {
+    let ok=0, total=0;
+    audits.forEach(a => {
+      const v=a.responses[item.id];
+      if(!v||v==='na') return; total++; if(v==='si') ok++;
+    });
+    return { label: item.label, pct: total ? Math.round(ok/total*100) : null };
+  });
+
+  // ── Styles ──
+  const scoreStyle = pct => {
+    if (pct === null) return 's_def';
+    if (pct >= 80) return 's_green';
+    if (pct >= 60) return 's_yellow';
+    return 's_red';
+  };
+  const pctBar = pct => pct !== null ? pct + '%' : '—';
+
+  // ── Hoja 1: RESUMEN ──
+  const resumenRows = [];
+
+  // Título
+  resumenRows.push(`<Row ss:Height="32"><Cell ss:MergeAcross="5" ss:StyleID="s_title"><Data ss:Type="String">AUDITORÍA DE SEGREGACIÓN DE RESIDUOS — PLANTABAL</Data></Cell></Row>`);
+  resumenRows.push(`<Row ss:Height="20"><Cell ss:MergeAcross="5" ss:StyleID="s_subtitle"><Data ss:Type="String">Informe generado: ${new Date().toLocaleDateString('es',{day:'numeric',month:'long',year:'numeric'})}</Data></Cell></Row>`);
+  resumenRows.push(`<Row ss:Height="10"/>`);
+
+  // Indicador general
+  resumenRows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="s_section"><Data ss:Type="String">INDICADOR GENERAL DE CUMPLIMIENTO</Data></Cell></Row>`);
+  resumenRows.push(`<Row ss:Height="20">
+    ${cell('Semana analizada','s_label')}${cell(`Sem. ${parseWeekNum(latestWeek)} — ${weekLabel(latestWeek)}`,'s_def')}
+    ${cell('Áreas auditadas','s_label')}${numCell(latestAudits.length,'s_def')}
+    ${cell('% General','s_label')}${cell(pctBar(generalPct),scoreStyle(generalPct))}
+  </Row>`);
+  resumenRows.push(`<Row ss:Height="20">
+    ${cell('Total auditorías (histórico)','s_label')}${numCell(audits.length,'s_def')}
+    ${cell('Semanas registradas','s_label')}${numCell(allWeeks.length,'s_def')}
+    ${cell('% Promedio histórico','s_label')}${cell(pctBar(globalPct),scoreStyle(globalPct))}
+  </Row>`);
+  resumenRows.push(`<Row ss:Height="10"/>`);
+
+  // Tabla por área
+  resumenRows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="s_section"><Data ss:Type="String">CUMPLIMIENTO POR ÁREA</Data></Cell></Row>`);
+  resumenRows.push(`<Row ss:Height="20">
+    ${cell('Área','s_hdr')}${cell('Auditorías','s_hdr')}${cell('% Promedio (histórico)','s_hdr')}
+    ${cell('% Última semana','s_hdr')}${cell('Estado','s_hdr')}${cell('','s_hdr')}
+  </Row>`);
+  areaData.sort((a,b)=>(b.latestPct||0)-(a.latestPct||0)).forEach(d => {
+    const estado = d.latestPct === null ? 'Sin auditar' : d.latestPct >= 80 ? 'Conforme' : d.latestPct >= 60 ? 'En proceso' : 'No conforme';
+    resumenRows.push(`<Row ss:Height="18">
+      ${cell(d.area,'s_def')}
+      ${numCell(d.count,'s_center')}
+      ${cell(pctBar(d.avg),scoreStyle(d.avg))}
+      ${cell(pctBar(d.latestPct),scoreStyle(d.latestPct))}
+      ${cell(estado, d.latestPct===null?'s_def':scoreStyle(d.latestPct))}
+      ${emptyCell()}
+    </Row>`);
+  });
+
+  // Áreas sin auditar
+  const notAudited = AREAS.filter(a => !areaData.find(d=>d.area===a));
+  notAudited.forEach(area => {
+    resumenRows.push(`<Row ss:Height="18">
+      ${cell(area,'s_def')}${cell('—','s_center')}${cell('—','s_center')}${cell('—','s_center')}${cell('Sin datos','s_def')}${emptyCell()}
+    </Row>`);
+  });
+
+  resumenRows.push(`<Row ss:Height="10"/>`);
+
+  // Cumplimiento por criterio
+  resumenRows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="s_section"><Data ss:Type="String">CUMPLIMIENTO POR CRITERIO DE AUDITORÍA</Data></Cell></Row>`);
+  resumenRows.push(`<Row ss:Height="20">
+    ${cell('Criterio','s_hdr')}${cell('% Cumplimiento','s_hdr')}${cell('Estado','s_hdr')}${cell('','s_hdr')}${cell('','s_hdr')}${cell('','s_hdr')}
+  </Row>`);
+  itemData.forEach(d => {
+    const estado = d.pct === null ? '—' : d.pct >= 80 ? 'Conforme' : d.pct >= 60 ? 'En proceso' : 'No conforme';
+    resumenRows.push(`<Row ss:Height="18">
+      ${cell(d.label,'s_def')}${cell(pctBar(d.pct),scoreStyle(d.pct))}${cell(estado,scoreStyle(d.pct))}
+      ${emptyCell()}${emptyCell()}${emptyCell()}
+    </Row>`);
+  });
+
+  // ── Hoja 2: DETALLE ──
+  const valLabel2 = v => ({si:'Conforme',no:'No Conforme',na:'No Aplica','':'—'}[v||'']);
+  const detalleRows = [];
+  detalleRows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="${6+ITEMS.length}" ss:StyleID="s_title"><Data ss:Type="String">DETALLE DE AUDITORÍAS — SEGREGACIÓN DE RESIDUOS</Data></Cell></Row>`);
+  detalleRows.push(`<Row ss:Height="20">
+    ${cell('Semana','s_hdr')}${cell('Rango','s_hdr')}${cell('Fecha','s_hdr')}${cell('Hora','s_hdr')}
+    ${cell('Inspector','s_hdr')}${cell('Área','s_hdr')}
+    ${ITEMS.map(i=>cell(i.label,'s_hdr')).join('')}
+    ${cell('Puntaje %','s_hdr')}${cell('Fotos','s_hdr')}${cell('Observaciones','s_hdr')}
+  </Row>`);
+
+  audits.slice().sort((a,b)=>{
+    if(a.week!==b.week) return a.week.localeCompare(b.week);
     return a.area.localeCompare(b.area);
-  }).map(a => {
+  }).forEach(a => {
     const d = new Date(a.date);
     const photoCount = a.photos ? Object.keys(a.photos).length : 0;
-    return [
-      `Sem. ${parseWeekNum(a.week)}`, weekLabel(a.week),
-      d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}),
-      d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}),
-      a.inspector, a.area,
-      ...ITEMS.map(i=>valLabel(a.responses[i.id]||'')),
-      a.score!==null?a.score+'%':'—',
-      photoCount > 0 ? `${photoCount} foto(s)` : '',
-      a.obs||''
-    ];
+    detalleRows.push(`<Row ss:Height="18">
+      ${cell('Sem. '+parseWeekNum(a.week),'s_def')}
+      ${cell(weekLabel(a.week),'s_def')}
+      ${cell(d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}),'s_def')}
+      ${cell(d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}),'s_center')}
+      ${cell(a.inspector,'s_def')}
+      ${cell(a.area,'s_def')}
+      ${ITEMS.map(i=>{
+        const v=a.responses[i.id]||'';
+        const sId=v==='si'?'s_green':v==='no'?'s_red':v==='na'?'s_gray':'s_def';
+        return cell(valLabel2(v),sId);
+      }).join('')}
+      ${cell(a.score!==null?a.score+'%':'—',scoreStyle(a.score))}
+      ${cell(photoCount>0?photoCount+' foto(s)':'','s_center')}
+      ${cell(a.obs||'','s_def')}
+    </Row>`);
   });
-  const weeks = [...new Set(audits.map(a=>a.week))].sort();
-  const summaryRows = [[],'RESUMEN GENERAL POR SEMANA'.split(''),
-    ['Semana','Rango','Áreas auditadas','Promedio General (%)']];
-  weeks.forEach(w => {
+
+  // ── Hoja 3: POR SEMANA ──
+  const semanaRows = [];
+  semanaRows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="3" ss:StyleID="s_title"><Data ss:Type="String">RESUMEN SEMANAL</Data></Cell></Row>`);
+  semanaRows.push(`<Row ss:Height="20">
+    ${cell('Semana','s_hdr')}${cell('Rango','s_hdr')}${cell('Áreas auditadas','s_hdr')}${cell('% Cumplimiento','s_hdr')}
+  </Row>`);
+  allWeeks.forEach(w => {
     const wa = audits.filter(a=>a.week===w);
     const sc = wa.map(a=>a.score).filter(s=>s!==null);
-    const avg = sc.length?Math.round(sc.reduce((s,v)=>s+v,0)/sc.length)+'%':'—';
-    summaryRows.push([`Sem. ${parseWeekNum(w)}`,weekLabel(w),wa.length,avg]);
+    const avg = sc.length ? Math.round(sc.reduce((s,v)=>s+v,0)/sc.length) : null;
+    semanaRows.push(`<Row ss:Height="18">
+      ${cell('Sem. '+parseWeekNum(w),'s_def')}
+      ${cell(weekLabel(w),'s_def')}
+      ${numCell(wa.length,'s_center')}
+      ${cell(pctBar(avg),scoreStyle(avg))}
+    </Row>`);
   });
-  const escape = v => `"${String(v).replace(/"/g,'""')}"`;
-  const csv = [
-    headers.map(escape).join(','),
-    ...rows.map(r=>r.map(escape).join(',')),
-    ...summaryRows.map(r=>Array.isArray(r)?r.map(escape).join(','):`"${r}"`)
-  ].join('\r\n');
-  const blob = new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
+
+  // ── Styles XML ──
+  const styles = `<Styles>
+    <Style ss:ID="s_def"><Alignment ss:Vertical="Center" ss:WrapText="0"/><Font ss:FontName="Calibri" ss:Size="10"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2EFD4"/></Borders></Style>
+    <Style ss:ID="s_title"><Alignment ss:Horizontal="Left" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#1A5C38"/><Interior ss:Color="#EAF3ED" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_subtitle"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#6D8576"/></Style>
+    <Style ss:ID="s_section"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1A5C38" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_hdr"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#162B1E"/><Interior ss:Color="#C8E0D0" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#1A5C38"/></Borders></Style>
+    <Style ss:ID="s_label"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#3D5446"/><Interior ss:Color="#EAF3ED" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_center"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2EFD4"/></Borders></Style>
+    <Style ss:ID="s_green"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#14532D"/><Interior ss:Color="#DCFCE7" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_yellow"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#713F12"/><Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_red"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#7F1D1D"/><Interior ss:Color="#FEE2E2" ss:Pattern="Solid"/></Style>
+    <Style ss:ID="s_gray"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#64748B"/><Interior ss:Color="#F1F5F9" ss:Pattern="Solid"/></Style>
+  </Styles>`;
+
+  const colsResumen = `<Column ss:Width="160"/><Column ss:Width="70"/><Column ss:Width="120"/><Column ss:Width="120"/><Column ss:Width="100"/><Column ss:Width="80"/>`;
+  const colsDetalle = `<Column ss:Width="60"/><Column ss:Width="130"/><Column ss:Width="80"/><Column ss:Width="50"/><Column ss:Width="100"/><Column ss:Width="140"/>${ITEMS.map(()=>'<Column ss:Width="90"/>').join('')}<Column ss:Width="60"/><Column ss:Width="60"/><Column ss:Width="140"/>`;
+  const colsSemana = `<Column ss:Width="70"/><Column ss:Width="140"/><Column ss:Width="100"/><Column ss:Width="100"/>`;
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:x="urn:schemas-microsoft-com:office:excel">
+  <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
+    <Title>Auditoría Segregación Plantabal</Title>
+    <Author>Plantabal</Author>
+    <Created>${new Date().toISOString()}</Created>
+  </DocumentProperties>
+  ${styles}
+  <Worksheet ss:Name="Resumen">
+    <Table>${colsResumen}${resumenRows.join('\n')}</Table>
+    <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+      <FreezePanes/><FrozenNoSplit/><SplitHorizontal>3</SplitHorizontal><TopRowBottomPane>3</TopRowBottomPane>
+    </WorksheetOptions>
+  </Worksheet>
+  <Worksheet ss:Name="Detalle">
+    <Table>${colsDetalle}${detalleRows.join('\n')}</Table>
+    <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+      <FreezePanes/><FrozenNoSplit/><SplitHorizontal>2</SplitHorizontal><TopRowBottomPane>2</TopRowBottomPane>
+    </WorksheetOptions>
+  </Worksheet>
+  <Worksheet ss:Name="Por Semana">
+    <Table>${colsSemana}${semanaRows.join('\n')}</Table>
+  </Worksheet>
+</Workbook>`;
+
+  const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=UTF-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href=url;
-  const now=new Date();
-  a.download=`Auditoria_Segregacion_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.csv`;
+  a.href = url;
+  const now = new Date();
+  a.download = `Auditoria_Segregacion_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.xls`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast('✓ Archivo descargado');
+  showToast('✓ Excel generado');
 });
 </script>
 </body>
